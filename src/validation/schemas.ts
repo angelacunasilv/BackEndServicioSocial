@@ -26,7 +26,7 @@ const entero = (min: number, max: number, message = 'Ingrese un número entero v
   z.preprocess(convertirEntero, z.int({ error: issue => issue.input === undefined ? mensajeObligatorio : message })
     .min(min, message).max(max, message));
 export const id = entero(1, 2147483647);
-const periodo = texto(32);
+const periodo = texto(6).regex(/^[0-9]{4}-[12]$/, 'Ingrese un periodo con formato AAAA-1 o AAAA-2, por ejemplo 2026-2');
 export const paginacion = {
   pagina: entero(1, 100000).default(1),
   limite: entero(1, 100).default(25),
@@ -34,16 +34,20 @@ export const paginacion = {
 export const login = z.strictObject({ identificador: texto(254), contrasena: password });
 export const solicitarReset = z.strictObject({ correo: correoInstitucional });
 export const restablecer = z.strictObject({ token: z.string(requerido).regex(/^[a-f0-9]{64}$/), contrasena: nuevaPassword });
+export const nombreAlumno = z.strictObject({
+  nombre: texto(100), apellidos: texto(100).or(z.literal('')),
+}).refine(value => [value.nombre, value.apellidos].filter(Boolean).join(' ').length <= 100,
+  { path: ['apellidos'], message: 'El nombre completo no debe superar los 100 caracteres' });
 export const perfil = z.strictObject({
-  nombre: texto(100).optional(), apellidos: texto(120).optional(), telefono: telefono.optional(),
+  nombre: texto(100).optional(), apellidos: texto(100).or(z.literal('')).optional(), telefono: telefono.optional(),
   contrasenaActual: password, nuevaContrasena: nuevaPassword.optional(),
 }).refine(value => value.nombre || value.apellidos || value.telefono || value.nuevaContrasena,
   'Indique al menos un dato que desee actualizar');
 
 const datosUsuario = {
-  identificador, nombreCompleto: texto(221), correo: correoInstitucional,
-  rol: z.enum(roles, requerido), departamento: texto(120).optional(), carrera: texto(120).optional(),
-  semestre: entero(1, 20).optional(), planEstudios: texto(120).optional(),
+  identificador, nombreCompleto: texto(100), correo: correoInstitucional,
+  rol: z.enum(roles, requerido), departamento: texto(100).optional(), carrera: texto(100).optional(),
+  semestre: entero(1, 20).optional(), planEstudios: texto(100).optional(),
 };
 export const usuarioNuevo = z.strictObject({ ...datosUsuario, contrasena: nuevaPassword.optional() });
 export const usuarioEditar = z.strictObject({
@@ -53,21 +57,21 @@ export const buscarUsuario = z.strictObject({ ...paginacion, identificador: iden
 export const confirmarBaja = z.strictObject({ confirmar: z.literal(true, { error: 'Confirme la baja del usuario' }) });
 
 const datosPrograma = {
-  area: texto(160), nombreTitular: texto(160), puestoTitular: texto(160),
-  nombreResponsable: texto(160), puestoResponsable: texto(160),
-  actividades: texto(4000), telefono, correo: correoInstitucional, domicilio: texto(300),
+  area: texto(100), nombreTitular: texto(100), puestoTitular: texto(100),
+  nombreResponsable: texto(100), puestoResponsable: texto(100),
+  actividades: texto(1000), telefono, correo: correoInstitucional, domicilio: texto(200),
 };
 export const programaInterno = z.strictObject({
-  ...datosPrograma, nombreProyecto: texto(200), objetivo: texto(2000),
+  ...datosPrograma, nombreProyecto: texto(100), objetivo: texto(500),
   cupo: entero(1, 100000, 'El cupo debe ser mayor a 0'),
-  horario: texto(160), periodo: periodo.optional(),
+  horario: texto(100), periodo: periodo.optional(),
 });
-export const programaExterno = z.strictObject({ ...datosPrograma, correo, nombreEmpresa: texto(200) });
+export const programaExterno = z.strictObject({ ...datosPrograma, correo, nombreEmpresa: texto(100) });
 export const programaConsulta = z.strictObject({ ...paginacion, periodo: periodo.optional() });
 export const seleccion = z.strictObject({ folio: id });
 export const revision = z.strictObject({
   estado: z.enum(['ACEPTADO', 'RECHAZADO'], requerido),
-  observaciones: z.string().trim().max(2000).pipe(texto(2000).or(z.literal(''))).optional(),
+  observaciones: z.string().trim().max(500).pipe(texto(500).or(z.literal(''))).optional(),
 }).superRefine((value, ctx) => {
   if (value.estado === 'RECHAZADO' && !value.observaciones) {
     ctx.addIssue({ code: 'custom', path: ['observaciones'], message: 'El apartado de observaciones no puede estar vacío' });

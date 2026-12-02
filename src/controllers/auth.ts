@@ -88,8 +88,12 @@ export async function actualizarPerfil(req: Request, res: Response) {
       throw new ApiError(401, 'SESION_REQUERIDA', 'Inicie sesión');
     }
     const alumno = encontrado(await Alumnos.findByPk(cuenta.id, { transaction, lock: true }), 'No se encontró el alumno');
+    const cambiaNombre = nombre !== undefined || apellidos !== undefined;
+    const datosNombre = cambiaNombre ? s.nombreAlumno.parse({
+      nombre: nombre ?? alumno.nombre, apellidos: apellidos ?? alumno.apellidos,
+    }) : undefined;
     await alumno.update({ nombre, apellidos, telefono }, { transaction });
-    if (nombre || apellidos) await cuenta.update({ nombreCompleto: [alumno.nombre, alumno.apellidos].filter(Boolean).join(' ') }, { transaction });
+    if (datosNombre) await cuenta.update({ nombreCompleto: [datosNombre.nombre, datosNombre.apellidos].filter(Boolean).join(' ') }, { transaction });
     if (passwordHash) {
       await cuenta.update({ passwordHash, versionSesion: cuenta.versionSesion + 1 }, { transaction });
       await Recuperaciones.destroy({ where: { usuarioId: cuenta.id }, transaction });

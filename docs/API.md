@@ -133,7 +133,7 @@ en `contrasenaInicial`. El identificador y el correo no pueden repetirse.
 
 - `archivo`: CSV o XLSX con los números de control en la primera columna.
 - `fechaCurso`: fecha con formato `AAAA-MM-DD`.
-- `periodo`: texto, por ejemplo `2026-2`.
+- `periodo`: 6 caracteres con formato `AAAA-1` o `AAAA-2`, por ejemplo `2026-2`.
 
 Ejemplo del CSV:
 
@@ -159,6 +159,12 @@ La carga repetida no duplica la asistencia al mismo curso.
 - `horario` y `periodo` opcional.
 
 Si se omite el periodo se asigna el semestre calendario actual.
+Los periodos de los cursos, programas y filtros usan el mismo formato.
+
+Los nombres, empresa, proyecto, área, puestos y horario admiten hasta 100
+caracteres. El nombre completo del alumno, incluyendo el espacio entre nombre
+y apellidos, también tiene ese límite. El domicilio admite 200 caracteres;
+las actividades, 1000; el objetivo y las observaciones, 500.
 El programa se registra aceptado y con el cupo completo disponible.
 
 ### Selección y propuesta propia

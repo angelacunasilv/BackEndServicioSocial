@@ -2,7 +2,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadEnvFile } = require('node:process');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { readFileSync } = require('node:fs');
 const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const http = require('node:http');
@@ -17,6 +18,7 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
   const password = 'Prueba-' + randomBytes(16).toString('hex');
   const sql = new Client({ host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 5432),
     user: process.env.DB_USER || 'Angel', password: process.env.DB_PASSWORD, database: 'postgres' });
+  let stored;
   let server;
   let serverLog = '';
   let requests = 0;
@@ -52,9 +54,10 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
     RESEND_API_KEY: 're_test_key', RESEND_BASE_URL: 'http://127.0.0.1:' + resendPort, MAIL_FROM: 'onboarding@resend.dev',
     ADMIN_ID: 'TEST_ADMIN', ADMIN_NAME: 'Administrador de prueba', ADMIN_EMAIL: 'admin@culiacan.tecnm.mx', ADMIN_PASSWORD: password };
 
-  function script(filename) {
+  function script(filename, expected = 0) {
     const result = spawnSync(process.execPath, [filename], { env, encoding: 'utf8', windowsHide: true });
-    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.equal(result.status, expected, result.stderr || result.stdout);
+    return result;
   }
   async function start() {
     server = spawn(process.execPath, ['dist/server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -111,8 +114,42 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
   try {
     await sql.connect();
     await sql.query('CREATE DATABASE "' + database + '"');
-    script('dist/scripts/migrate.js');
-    script('dist/scripts/migrate.js');
+    stored = new Client({ host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 5432),
+      user: process.env.DB_USER || 'Angel', password: process.env.DB_PASSWORD, database });
+    await stored.connect();
+    await t.test('migración de límites conserva los datos y detiene valores incompatibles', async () => {
+      await stored.query(readFileSync('migrations/001_inicial.sql', 'utf8'));
+      await stored.query('CREATE TABLE migraciones (nombre text PRIMARY KEY, aplicada_en timestamptz NOT NULL DEFAULT now())');
+      await stored.query('INSERT INTO migraciones(nombre) VALUES ($1)', ['001_inicial.sql']);
+      const legacy = (await stored.query(`INSERT INTO usuarios
+        (identificador, nombre_completo, correo, password_hash, rol)
+        VALUES ('LEGACY', $1, 'legacy@culiacan.tecnm.mx', 'sin-acceso', 'ADM') RETURNING id`, ['N'.repeat(101)])).rows[0].id;
+      const rejectedName = script('dist/scripts/migrate.js', 1);
+      assert.match(rejectedName.stderr, /usuarios\.nombre_completo/);
+      assert.equal((await stored.query('SELECT nombre_completo FROM usuarios WHERE id = $1', [legacy])).rows[0].nombre_completo.length, 101);
+      assert.equal((await stored.query(`SELECT character_maximum_length FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'usuarios' AND column_name = 'nombre_completo'`)).rows[0].character_maximum_length, 221);
+      await stored.query('UPDATE usuarios SET nombre_completo = $1 WHERE id = $2', ['Administrador anterior', legacy]);
+      await stored.query(`INSERT INTO cursos_induccion (fecha_curso, periodo, codigo_qr, creado_por)
+        VALUES ('2026-11-14', '2026-3', $1, $2)`, [randomUUID(), legacy]);
+      const rejectedPeriod = script('dist/scripts/migrate.js', 1);
+      assert.match(rejectedPeriod.stderr, /periodos con formato invalido/);
+      assert.equal((await stored.query('SELECT count(*)::int AS total FROM migraciones')).rows[0].total, 1);
+      await stored.query("UPDATE cursos_induccion SET periodo = '2026-2'");
+      script('dist/scripts/migrate.js');
+      script('dist/scripts/migrate.js');
+      const columns = (await stored.query(`SELECT table_name, column_name, character_maximum_length
+        FROM information_schema.columns WHERE table_schema = 'public'
+        AND ((table_name = 'usuarios' AND column_name = 'nombre_completo')
+          OR (table_name IN ('programas', 'cursos_induccion') AND column_name = 'periodo'))`)).rows;
+      assert.equal(columns.length, 3);
+      for (const column of columns) assert.equal(column.character_maximum_length, column.column_name === 'periodo' ? 6 : 100);
+      assert.equal((await stored.query('SELECT nombre_completo FROM usuarios WHERE id = $1', [legacy])).rows[0].nombre_completo, 'Administrador anterior');
+      await assert.rejects(stored.query('UPDATE usuarios SET nombre_completo = $1 WHERE id = $2', ['N'.repeat(101), legacy]), { code: '22001' });
+      await assert.rejects(stored.query("UPDATE cursos_induccion SET periodo = '2026-3'"), { code: '23514' });
+      await stored.query('DELETE FROM cursos_induccion');
+      await stored.query('DELETE FROM usuarios WHERE id = $1', [legacy]);
+    });
     script('dist/scripts/admin.js');
     await start();
 
@@ -130,6 +167,8 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
     await t.test('UC17-19: alta, unicidad y conservación del último administrador', async () => {
       await request('TEST_ADMIN', 'POST', '/usuarios', { identificador: 'EXTERNO', nombreCompleto: 'Cuenta de prueba',
         correo: 'cuenta@example.org', rol: 'ALU', contrasena: password }, 400);
+      await request('TEST_ADMIN', 'POST', '/usuarios', { identificador: 'EXCESO', nombreCompleto: 'N'.repeat(101),
+        correo: 'exceso@culiacan.tecnm.mx', rol: 'ALU', contrasena: password }, 400);
       for (const [rol, id] of [['ALU', 'ALU_A'], ['ALU', 'ALU_B'], ['ALU', 'ALU_C'], ['JSS', 'JSS'], ['JDV', 'JDV']]) {
         const body = { identificador: id, nombreCompleto: 'Persona de prueba ' + id,
           correo: id.toLowerCase() + '@culiacan.tecnm.mx', rol, contrasena: password };
@@ -144,6 +183,13 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
     await t.test('UC10-11: validaciones, lista atómica, alta y edición de programa', async () => {
       await request('JSS', 'POST', '/programas', { ...program, cupo: 0 }, 400);
       await request('JSS', 'POST', '/programas', { ...program, correo: 'invalido' }, 400);
+      for (const cambios of [{ nombreProyecto: 'P'.repeat(101) }, { actividades: 'A'.repeat(1001) },
+        { objetivo: 'O'.repeat(501) }, { periodo: '2026-10' }, { periodo: '2026-3' }, { periodo: '2026' }]) {
+        await request('JSS', 'POST', '/programas', { ...program, ...cambios }, 400);
+      }
+      await request('ALU_A', 'GET', '/programas?periodo=2026-10', null, 400);
+      await request('JSS', 'POST', '/induccion/asistencias', fileBody({ periodo: '2026-3', fechaCurso: '2026-11-14' },
+        'numero_control\nALU_A\n', 'lista.csv', 'text/csv'), 400);
       const { result } = await request('JSS', 'POST', '/programas', program, 201);
       programId = result.datos.id;
       await request('ALU_A', 'POST', '/alumnos/me/seleccion', { folio: programId }, 409);
@@ -176,11 +222,17 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
     await t.test('UC02: perfil confirma contraseña y persiste los cambios', async () => {
       await request('WINNER', 'PUT', '/alumnos/me/perfil', { telefono: '6671234567', contrasenaActual: 'incorrecta' }, 400);
       await request('WINNER', 'PUT', '/alumnos/me/perfil', { telefono: '6671234567', contrasenaActual: password });
+      await request('WINNER', 'PUT', '/alumnos/me/perfil', { nombre: 'N'.repeat(100), apellidos: '', contrasenaActual: password });
+      await request('WINNER', 'PUT', '/alumnos/me/perfil', { apellidos: 'Apellido', contrasenaActual: password }, 400);
+      await request('WINNER', 'PUT', '/alumnos/me/perfil', { apellidos: 'Apellido\u0001', contrasenaActual: password }, 400);
       const { result } = await request('WINNER', 'GET', '/alumnos/me/perfil');
       assert.equal(result.datos.perfil.telefono, '6671234567');
+      assert.equal(result.datos.nombreCompleto, 'N'.repeat(100));
+      assert.equal(result.datos.perfil.apellidos, '');
     });
     await t.test('UC05,07,12: rechazar con observaciones, corregir y aceptar propuesta', async () => {
       const proposal = { ...contact, correo: '  Contacto@Fundacion.org.mx  ', nombreEmpresa: 'Empresa ficticia' };
+      await request('ALU_C', 'POST', '/alumnos/me/propuesta', { ...proposal, nombreEmpresa: 'E'.repeat(101) }, 400);
       for (const correo of ['', 'invalido', 'contacto@fundacion', 'contacto.fundacion.org', 'contacto@@fundacion.org']) {
         await request('ALU_C', 'POST', '/alumnos/me/propuesta', { ...proposal, correo }, 400);
       }
@@ -188,6 +240,7 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
       assert.equal(first.result.datos.correo, 'contacto@fundacion.org.mx');
       await request('ALU_C', 'POST', '/alumnos/me/propuesta', proposal, 409);
       await request('JSS', 'PUT', '/propuestas/' + first.result.datos.id + '/revision', { estado: 'RECHAZADO' }, 400);
+      await request('JSS', 'PUT', '/propuestas/' + first.result.datos.id + '/revision', { estado: 'RECHAZADO', observaciones: 'O'.repeat(501) }, 400);
       await request('JSS', 'PUT', '/propuestas/' + first.result.datos.id + '/revision', { estado: 'RECHAZADO', observaciones: 'Ajustar actividades' });
       const own = await request('ALU_C', 'GET', '/alumnos/me/propuesta');
       assert.equal(own.result.datos.observaciones, 'Ajustar actividades');
@@ -284,6 +337,7 @@ test('Servicio social: flujos, persistencia, permisos y concurrencia', { timeout
   } finally {
     mockResend.close();
     await stop();
+    await stored?.end();
     // Solo permite eliminar la base aleatoria que creó esta ejecución.
     if (/^servicio_social_test_[a-f0-9]{16}$/.test(database)) {
       await sql.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()', [database]);

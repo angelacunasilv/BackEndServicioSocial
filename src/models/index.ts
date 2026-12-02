@@ -23,12 +23,12 @@ export interface Usuario {
   fechaCreacion: Date;
 }
 export const Usuarios = modelo<Usuario>('usuarios', {
-  id: pk(), identificador: D.STRING, nombreCompleto: D.STRING, correo: D.STRING,
-  passwordHash: D.STRING, rol: D.STRING, activo: D.BOOLEAN, versionSesion: D.INTEGER, fechaCreacion: D.DATE,
+  id: pk(), identificador: D.STRING(32), nombreCompleto: D.STRING(100), correo: D.STRING(254),
+  passwordHash: D.STRING(255), rol: D.STRING(3), activo: D.BOOLEAN, versionSesion: D.INTEGER, fechaCreacion: D.DATE,
 });
 
 export const Personal = modelo<{ usuarioId: number; departamento: string | null }>('personal', {
-  usuarioId: fk(true), departamento: D.STRING,
+  usuarioId: fk(true), departamento: D.STRING(100),
 });
 
 export interface Alumno {
@@ -42,8 +42,8 @@ export interface Alumno {
   cursoInduccionAcreditado: boolean;
 }
 export const Alumnos = modelo<Alumno>('alumnos', {
-  usuarioId: fk(true), nombre: D.STRING, apellidos: D.STRING, carrera: D.STRING, semestre: D.INTEGER,
-  telefono: D.STRING, planEstudios: D.STRING, cursoInduccionAcreditado: D.BOOLEAN,
+  usuarioId: fk(true), nombre: D.STRING(100), apellidos: D.STRING(100), carrera: D.STRING(100), semestre: D.INTEGER,
+  telefono: D.STRING(24), planEstudios: D.STRING(100), cursoInduccionAcreditado: D.BOOLEAN,
 });
 
 export const Recuperaciones = modelo<{ usuarioId: number; hash: string; venceEn: Date }>('recuperaciones', {
@@ -51,7 +51,7 @@ export const Recuperaciones = modelo<{ usuarioId: number; hash: string; venceEn:
 });
 
 export const Cursos = modelo<{ id: number; fechaCurso: string; periodo: string; codigoQr: string; creadoPor: number }>(
-  'cursos_induccion', { id: pk(), fechaCurso: D.DATEONLY, periodo: D.STRING, codigoQr: D.UUID, creadoPor: fk() },
+  'cursos_induccion', { id: pk(), fechaCurso: D.DATEONLY, periodo: D.STRING(6), codigoQr: D.UUID, creadoPor: fk() },
 );
 export const Asistencias = modelo<{ cursoId: number; alumnoId: number }>('asistencias_induccion', {
   cursoId: fk(true), alumnoId: fk(true),
@@ -85,11 +85,11 @@ export interface Programa {
   fechaEnvio: Date;
 }
 export const Programas = modelo<Programa>('programas', {
-  id: pk(), tipo: D.STRING, creadoPor: fk(), nombreProyecto: D.STRING, area: D.STRING,
-  nombreTitular: D.STRING, puestoTitular: D.STRING, nombreResponsable: D.STRING, puestoResponsable: D.STRING,
-  actividades: D.TEXT, telefono: D.STRING, correo: D.STRING, domicilio: D.STRING, periodo: D.STRING,
-  objetivo: D.TEXT, horario: D.STRING, cupo: D.INTEGER, cupoDisponible: D.INTEGER, activo: D.BOOLEAN,
-  estado: D.STRING, observaciones: D.TEXT, archivoPdf: D.BLOB, revisadoPor: D.INTEGER,
+  id: pk(), tipo: D.STRING(8), creadoPor: fk(), nombreProyecto: D.STRING(100), area: D.STRING(100),
+  nombreTitular: D.STRING(100), puestoTitular: D.STRING(100), nombreResponsable: D.STRING(100), puestoResponsable: D.STRING(100),
+  actividades: D.STRING(1000), telefono: D.STRING(24), correo: D.STRING(254), domicilio: D.STRING(200), periodo: D.STRING(6),
+  objetivo: D.STRING(500), horario: D.STRING(100), cupo: D.INTEGER, cupoDisponible: D.INTEGER, activo: D.BOOLEAN,
+  estado: D.STRING(9), observaciones: D.STRING(500), archivoPdf: D.BLOB, revisadoPor: D.INTEGER,
   fechaRevision: D.DATE, fechaEnvio: D.DATE,
 });
 
@@ -104,7 +104,7 @@ export interface Expediente {
 }
 export const Expedientes = modelo<Expediente>('expedientes', {
   id: pk(), alumnoId: fk(), programaId: fk(), avanceHoras: D.INTEGER, porcentajeAvance: D.DECIMAL(5, 2),
-  estadoGlobal: D.STRING, fechaInscripcion: D.DATE,
+  estadoGlobal: D.STRING(10), fechaInscripcion: D.DATE,
 });
 export interface Documento {
   id: number;
@@ -124,13 +124,13 @@ export interface Documento {
   revisadoPor: number | null;
 }
 export const Documentos = modelo<Documento>('documentos', {
-  id: pk(), expedienteId: fk(), tipo: D.STRING, numeroReporte: D.INTEGER, horas: D.INTEGER,
-  nombreArchivo: D.STRING, archivoPdf: D.BLOB, extension: D.STRING, tamano: D.INTEGER, vigente: D.BOOLEAN,
-  estado: D.STRING, observaciones: D.TEXT, fechaSubida: D.DATE, fechaValidacion: D.DATE, revisadoPor: D.INTEGER,
+  id: pk(), expedienteId: fk(), tipo: D.STRING(20), numeroReporte: D.INTEGER, horas: D.INTEGER,
+  nombreArchivo: D.STRING(255), archivoPdf: D.BLOB, extension: D.STRING(4), tamano: D.INTEGER, vigente: D.BOOLEAN,
+  estado: D.STRING(9), observaciones: D.STRING(500), fechaSubida: D.DATE, fechaValidacion: D.DATE, revisadoPor: D.INTEGER,
 });
 
 export const Plantillas = modelo<{ tipo: TipoDocumento; archivoPdf: Buffer; actualizadoPor: number }>('plantillas', {
-  tipo: { type: D.STRING, primaryKey: true }, archivoPdf: D.BLOB, actualizadoPor: fk(),
+  tipo: { type: D.STRING(20), primaryKey: true }, archivoPdf: D.BLOB, actualizadoPor: fk(),
 });
 
 export interface Constancia {

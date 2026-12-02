@@ -204,7 +204,25 @@ Las transacciones y los bloqueos evitan asignar dos veces el último cupo
 o sumar horas de una entrega ya revisada. La baja de usuarios y el archivado
 de programas son lógicos: conservan el historial.
 
-Consulta el diseño en [la migración inicial](migrations/001_inicial.sql).
+El diseño original está en [la migración inicial](migrations/001_inicial.sql).
+Los tamaños actuales se aplican con
+[la migración de límites](migrations/002_limites_texto_y_periodos.sql):
+
+| Campo | Máximo de caracteres |
+| --- | --- |
+| Nombres, apellidos y nombre completo | 100 |
+| Carrera, plan, departamento, área, puestos y horario | 100 |
+| Proyecto o empresa | 100 |
+| Domicilio | 200 |
+| Actividades | 1000 |
+| Objetivo y observaciones | 500 |
+| Periodo | 6, con formato `AAAA-1` o `AAAA-2` |
+
+Los correos conservan 254 caracteres y los hashes de contraseña 255.
+Ejecuta `npm run build` y `npm run db:migrate` para actualizar una base ya
+instalada. Si hay textos demasiado largos o periodos inválidos, la migración
+indica qué se debe corregir y se cancela completa. No recorta ni borra datos.
+
 Los datos permanecen al reiniciar los contenedores. Eliminar el volumen
 con `docker compose down -v` también elimina la base de datos.
 
@@ -258,7 +276,7 @@ Necesita PostgreSQL disponible con los datos de `.env` y permiso para crear
 bases. La prueba crea una base temporal y la elimina al terminar. No modifica
 la base `ServicioSocial` ni envía correos reales.
 
-La última verificación completó 13 pruebas y 105 respuestas HTTP. Comprueba
+La última verificación completó 14 pruebas y 119 respuestas HTTP. Comprueba
 roles, CSRF, CRUD, archivos, recuperación, constancias, persistencia de sesiones
 y dos alumnos compitiendo por el último cupo. `npm run build` revisa los tipos
 de TypeScript y genera el código de producción.
